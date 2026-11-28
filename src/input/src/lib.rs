@@ -252,8 +252,8 @@ impl PartialOrd for Event {
             }
             (&Input(_, _), _) => Some(Ordering::Less),
             (_, &Input(_, _)) => Some(Ordering::Greater),
-            (&Loop(_), &Custom(_, _, _)) => Some(Ordering::Less),
-            (&Custom(_, _, _), &Loop(_)) => Some(Ordering::Greater),
+            (&Loop(_), &Custom(_, _, _)) => Some(Ordering::Greater),
+            (&Custom(_, _, _), &Loop(_)) => Some(Ordering::Less),
         }
     }
 }
