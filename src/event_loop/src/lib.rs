@@ -19,7 +19,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use input::{AfterRenderArgs, Event, IdleArgs, RenderArgs, UpdateArgs};
+use input::{
+    AfterRenderArgs, Event, IdleArgs, Input, RenderArgs, ResizeArgs, UpdateArgs,
+};
 use window::Window;
 
 /// Tells whether last emitted event was idle or not.
@@ -103,6 +105,9 @@ pub struct Events {
     dt: f64,
     settings: EventSettings,
     first_frame: bool,
+    /// Track last committed window sizes to detect resize at render time.
+    last_window_size: [f64; 2],
+    last_draw_size: [u32; 2],
 }
 
 static BILLION: u64 = 1_000_000_000;
@@ -145,10 +150,20 @@ macro_rules! next_with_sleep {
                     if !$self.settings.bench_mode {
                         // Poll input events until event queue is empty.
                         if let Some(ev) = $window.poll_event() {
-                            return Some(ev);
+                            // Filter out backend resize events;
+                            // we detect size changes ourselves at render time.
+                            if let Event::Input(Input::Resize(_), _) = ev {
+                                // Size may have changed; force render.
+                                $self.state = State::Render;
+                            } else {
+                                return Some(ev);
+                            }
+                        } else {
+                            $self.state = State::Render;
                         }
+                    } else {
+                        $self.state = State::Render;
                     }
-                    $self.state = State::Render;
                 }
                 _ => {}
             }
@@ -156,11 +171,30 @@ macro_rules! next_with_sleep {
                 // Handle input events before rendering,
                 // because window might be closed and destroy
                 // the graphics context.
+                // First check if window size changed since last commit.
+                let size = $window.size();
+                let draw_size = $window.draw_size();
+                let sz: [f64; 2] = size.into();
+                let dr: [u32; 2] = draw_size.into();
+                if size.width != 0.0 && size.height != 0.0
+                    && (sz != $self.last_window_size || dr != $self.last_draw_size)
+                {
+                    $self.last_window_size = sz;
+                    $self.last_draw_size = dr;
+                    return Some(Event::Input(Input::Resize(ResizeArgs {
+                        window_size: sz,
+                        draw_size: dr,
+                    }), None));
+                }
                 if let Some(e) = $window.poll_event() {
                     if $self.settings.bench_mode {
                         // Ignore input events in benchmark mode.
                         // This is to avoid the input events affecting
                         // the application state when benchmarking.
+                        continue;
+                    } else if let Event::Input(Input::Resize(_), _) = e {
+                        // Backend resize events are filtered;
+                        // size change is detected above.
                         continue;
                     } else {
                         return Some(e);
@@ -208,16 +242,14 @@ macro_rules! next_with_sleep {
                 // In normal mode, let the FPS slip if late.
                 $self.last_frame = Instant::now();
 
-                let size = $window.size();
-                let draw_size = $window.draw_size();
                 if size.width != 0.0 && size.height != 0.0 {
                     // Swap buffers next time.
                     $self.state = State::SwapBuffers;
                     return Some(
                         RenderArgs {
                             ext_dt: 0.0,
-                            window_size: size.into(),
-                            draw_size: draw_size.into(),
+                            window_size: sz,
+                            draw_size: dr,
                         }
                         .into(),
                     );
@@ -234,6 +266,26 @@ macro_rules! next_with_sleep {
             }
             $self.state = match $self.state {
                 State::Render => {
+                    // Read the committed window size before polling events,
+                    // so that resize detection and render use the same values.
+                    let size = $window.size();
+                    let draw_size = $window.draw_size();
+                    let new_sz: [f64; 2] = size.into();
+                    let new_draw: [u32; 2] = draw_size.into();
+                    if size.width != 0.0 && size.height != 0.0
+                        && (new_sz != $self.last_window_size
+                            || new_draw != $self.last_draw_size)
+                    {
+                        $self.last_window_size = new_sz;
+                        $self.last_draw_size = new_draw;
+                        // Emit resize with the committed size.
+                        // State stays Render so next call renders with
+                        // the same committed size.
+                        return Some(Event::Input(Input::Resize(ResizeArgs {
+                            window_size: new_sz,
+                            draw_size: new_draw,
+                        }), None));
+                    }
                     // Handle input events before rendering,
                     // because window might be closed and destroy
                     // the graphics context.
@@ -244,7 +296,12 @@ macro_rules! next_with_sleep {
                             // the application state when benchmarking.
                             continue;
                         } else {
-                            return Some(e);
+                            // Filter out backend-generated resize events.
+                            if let Event::Input(Input::Resize(_), _) = e {
+                                continue;
+                            } else {
+                                return Some(e);
+                            }
                         }
                     }
                     if $window.should_close() {
@@ -259,8 +316,6 @@ macro_rules! next_with_sleep {
                         $self.last_frame = Instant::now();
                     }
 
-                    let size = $window.size();
-                    let draw_size = $window.draw_size();
                     if size.width != 0.0 && size.height != 0.0 {
                         // Swap buffers next time.
                         $self.state = State::SwapBuffers;
@@ -270,8 +325,8 @@ macro_rules! next_with_sleep {
                                 ext_dt: duration_to_secs(
                                     $self.last_frame.duration_since($self.last_update),
                                 ),
-                                window_size: size.into(),
-                                draw_size: draw_size.into(),
+                                window_size: new_sz,
+                                draw_size: new_draw,
                             }
                             .into(),
                         );
@@ -308,7 +363,13 @@ macro_rules! next_with_sleep {
                         if next_event > current_time {
                             if let Some(x) = $window.poll_event() {
                                 *idle = Idle::No;
-                                return Some(x);
+                                // Filter out backend resize events;
+                                // size change will be detected in State::Render.
+                                if let Event::Input(Input::Resize(_), _) = x {
+                                    State::Render
+                                } else {
+                                    return Some(x);
+                                }
                             } else if *idle == Idle::No {
                                 *idle = Idle::Yes;
                                 let seconds = duration_to_secs(next_event - current_time);
@@ -336,7 +397,12 @@ macro_rules! next_with_sleep {
                         // Handle all events before updating.
                         match $window.poll_event() {
                             None => State::Update,
-                            x => return x,
+                            Some(Event::Input(Input::Resize(_), _)) => {
+                                // Size change will be detected in
+                                // State::Render; transition there now.
+                                State::Render
+                            }
+                            Some(x) => return Some(x),
                         }
                     }
                 }
@@ -381,6 +447,8 @@ impl Events {
             },
             settings,
             first_frame: true,
+            last_window_size: [0.0, 0.0],
+            last_draw_size: [0, 0],
         }
     }
 
