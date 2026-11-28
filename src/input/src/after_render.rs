@@ -3,7 +3,10 @@ use crate::{Event, Loop};
 /// After render arguments.
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
-pub struct AfterRenderArgs;
+pub struct AfterRenderArgs {
+    /// Frame count identifying which loop iteration this event belongs to.
+    pub frame: u64,
+}
 
 /// After rendering and buffers are swapped.
 pub trait AfterRenderEvent: Sized {
@@ -43,8 +46,8 @@ mod tests {
     fn test_input_after_render() {
         use AfterRenderArgs;
 
-        let e: Event = AfterRenderArgs.into();
-        let x: Option<Event> = AfterRenderEvent::from_after_render_args(&AfterRenderArgs, &e);
+        let e: Event = AfterRenderArgs { frame: 0 }.into();
+        let x: Option<Event> = AfterRenderEvent::from_after_render_args(&AfterRenderArgs { frame: 1 }, &e);
         let y: Option<Event> = x
             .clone()
             .unwrap()

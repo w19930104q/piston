@@ -6,6 +6,8 @@ use crate::{Event, Loop};
 pub struct UpdateArgs {
     /// Delta time in seconds.
     pub dt: f64,
+    /// Frame count identifying which loop iteration this event belongs to.
+    pub frame: u64,
 }
 
 /// When the application state should be updated.
@@ -14,7 +16,7 @@ pub trait UpdateEvent: Sized {
     fn from_update_args(args: &UpdateArgs, old_event: &Self) -> Option<Self>;
     /// Creates an update event with delta time.
     fn from_dt(dt: f64, old_event: &Self) -> Option<Self> {
-        UpdateEvent::from_update_args(&UpdateArgs { dt }, old_event)
+        UpdateEvent::from_update_args(&UpdateArgs { dt, frame: 0 }, old_event)
     }
     /// Calls closure if this is an update event.
     fn update<U, F>(&self, f: F) -> Option<U>
@@ -51,8 +53,8 @@ mod tests {
         use Event;
         use UpdateArgs;
 
-        let e: Event = UpdateArgs { dt: 0.0 }.into();
-        let x: Option<Event> = UpdateEvent::from_update_args(&UpdateArgs { dt: 1.0 }, &e);
+        let e: Event = UpdateArgs { dt: 0.0, frame: 0 }.into();
+        let x: Option<Event> = UpdateEvent::from_update_args(&UpdateArgs { dt: 1.0, frame: 1 }, &e);
         let y: Option<Event> = x
             .clone()
             .unwrap()

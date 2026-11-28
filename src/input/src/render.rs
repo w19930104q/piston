@@ -12,6 +12,8 @@ pub struct RenderArgs {
     pub window_size: [f64; 2],
     /// The width and height of rendered area in pixels.
     pub draw_size: [u32; 2],
+    /// Frame count identifying which loop iteration this event belongs to.
+    pub frame: u64,
 }
 
 impl RenderArgs {
@@ -67,6 +69,7 @@ mod tests {
             ext_dt: 0.0,
             window_size: [0.0, 0.0],
             draw_size: [0, 0],
+            frame: 0,
         }
         .into();
         let x: Option<Event> = RenderEvent::from_render_args(
@@ -74,6 +77,7 @@ mod tests {
                 ext_dt: 1.0,
                 window_size: [10.0, 10.0],
                 draw_size: [10, 10],
+                frame: 1,
             },
             &e,
         );

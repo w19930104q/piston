@@ -43,8 +43,9 @@ fn test_encode_decode() {
         window_size: [0.0, 0.0],
         draw_size: [0, 0],
         ext_dt: 0.0,
+        frame: 0,
     }));
-    test(Loop::AfterRender(AfterRenderArgs));
-    test(Loop::Update(UpdateArgs { dt: 0.0 }));
-    test(Loop::Idle(IdleArgs { dt: 0.0 }));
+    test(Loop::AfterRender(AfterRenderArgs { frame: 0 }));
+    test(Loop::Update(UpdateArgs { dt: 0.0, frame: 0 }));
+    test(Loop::Idle(IdleArgs { dt: 0.0, frame: 0 }));
 }

@@ -103,6 +103,8 @@ pub struct Events {
     dt: f64,
     settings: EventSettings,
     first_frame: bool,
+    frame_count: u64,
+    advance_frame: bool,
 }
 
 static BILLION: u64 = 1_000_000_000;
@@ -139,7 +141,8 @@ macro_rules! next_with_sleep {
                     }
                     // This mode needs no `Render` state.
                     $self.state = State::UpdateLoop(Idle::No);
-                    return Some(AfterRenderArgs.into());
+                    $self.advance_frame = true;
+                    return Some(AfterRenderArgs { frame: $self.frame_count }.into());
                 }
                 State::HandleEvents => {
                     if !$self.settings.bench_mode {
@@ -189,7 +192,7 @@ macro_rules! next_with_sleep {
                                 // in case the application wants to do some background work.
                                 $self.state = State::UpdateLoop(Idle::Yes);
                                 let seconds = duration_to_secs(next_frame - current_time);
-                                return Some(IdleArgs { dt: seconds }.into());
+                                return Some(IdleArgs { dt: seconds, frame: $self.frame_count }.into());
                             }
                             match $window.wait_event_timeout(next_frame - current_time) {
                                 None => {}
@@ -205,6 +208,12 @@ macro_rules! next_with_sleep {
 
                 $self.first_frame = false;
 
+                // Advance frame counter for lazy/ups=0 path (no Update events).
+                if $self.advance_frame {
+                    $self.frame_count += 1;
+                    $self.advance_frame = false;
+                }
+
                 // In normal mode, let the FPS slip if late.
                 $self.last_frame = Instant::now();
 
@@ -218,6 +227,7 @@ macro_rules! next_with_sleep {
                             ext_dt: 0.0,
                             window_size: size.into(),
                             draw_size: draw_size.into(),
+                            frame: $self.frame_count,
                         }
                         .into(),
                     );
@@ -272,6 +282,7 @@ macro_rules! next_with_sleep {
                                 ),
                                 window_size: size.into(),
                                 draw_size: draw_size.into(),
+                                frame: $self.frame_count,
                             }
                             .into(),
                         );
@@ -284,7 +295,8 @@ macro_rules! next_with_sleep {
                         $window.swap_buffers();
                     }
                     $self.state = State::UpdateLoop(Idle::No);
-                    return Some(AfterRenderArgs.into());
+                    $self.advance_frame = true;
+                    return Some(AfterRenderArgs { frame: $self.frame_count }.into());
                 }
                 State::UpdateLoop(ref mut idle) => {
                     if $self.settings.bench_mode {
@@ -312,7 +324,7 @@ macro_rules! next_with_sleep {
                             } else if *idle == Idle::No {
                                 *idle = Idle::Yes;
                                 let seconds = duration_to_secs(next_event - current_time);
-                                return Some(IdleArgs { dt: seconds }.into());
+                                return Some(IdleArgs { dt: seconds, frame: $self.frame_count }.into());
                             }
                             $sleep(next_event - current_time)$(.$x)?;
                             State::UpdateLoop(Idle::No)
@@ -342,6 +354,10 @@ macro_rules! next_with_sleep {
                 }
                 State::Update => {
                     $self.state = State::UpdateLoop(Idle::No);
+                    if $self.advance_frame {
+                        $self.frame_count += 1;
+                        $self.advance_frame = false;
+                    }
                     if !$self.settings.bench_mode
                         && $self.settings.ups_reset > 0
                         && Instant::now() - $self.last_update
@@ -353,7 +369,7 @@ macro_rules! next_with_sleep {
                         // Use the update state stored right after sleep.
                         $self.last_update += ns_to_duration($self.dt_update_in_ns);
                     }
-                    return Some(UpdateArgs { dt: $self.dt }.into());
+                    return Some(UpdateArgs { dt: $self.dt, frame: $self.frame_count }.into());
                 }
             };
         }
@@ -381,6 +397,8 @@ impl Events {
             },
             settings,
             first_frame: true,
+            frame_count: 0,
+            advance_frame: false,
         }
     }
 
