@@ -349,6 +349,7 @@ macro_rules! next_with_sleep {
                     {
                         // Skip updates because CPU is too busy.
                         $self.last_update = Instant::now();
+                        $self.last_frame = Instant::now();
                     } else {
                         // Use the update state stored right after sleep.
                         $self.last_update += ns_to_duration($self.dt_update_in_ns);
